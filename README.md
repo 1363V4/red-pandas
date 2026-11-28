@@ -1,14 +1,15 @@
 # Red Pandas
 
-The smallest CSV database. No dependencies.
+![logo](/site/static/img/rp_logo.svg)
+
+The smallest CSV database. No dependencies. Everything is text
 
 ```python
 users = rp.Table("users.csv", headers=["user_id", "name"])
-ann = users.add(name="Ann")      # the id is made for you
+ann = users.add(name="Ann")      # ids are automatic
 users[ann].name                  # "Ann"
+bob = users.where(name="Bob")
 ```
-
-Everything is stored as text. Batching and querying are supported.
 
 ## Install
 
