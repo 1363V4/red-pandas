@@ -92,7 +92,8 @@ Each file is replaced atomically, but the batch as a whole is not: a crash in a 
 
 ## Limits
 
-- **Cells are text.** `add(price=1.5)` stores `"1.5"` and reads back `"1.5"`. Convert with `int()` / `float()`.
-- **One writer at a time.** There is no locking. Two processes writing the same file lose updates.
-- **Built for small tables.** A table lives in memory and lookups are a dumb scan: keep your files small.
+- Cells are text. `add(price=1.5)` stores `"1.5"` and reads back `"1.5"`. Remember to convert.
+- One writer at a time. There is no locking. Two processes writing the same file lose updates.
+- Keep tables small (< 100k rows).
+- Removes are O(n).
 - Well, probably a lot of other things, but it's still quite nice if you use it right

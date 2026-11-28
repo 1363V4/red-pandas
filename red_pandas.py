@@ -50,6 +50,7 @@ class Table:
             self.cols = [list(col) for col in zip(*rows)]
         else:
             self.cols = [[] for _ in headers]
+        self._index = {row_id: at for at, row_id in enumerate(self.cols[0])}
         self._d_header_col = dict(zip(headers, self.cols))
         self._Row = namedtuple("Row", self.headers)
 
@@ -74,19 +75,11 @@ class Table:
     def __iter__(self):
         return iter(list(self.cols[0]))  # nb: loops are safe
 
-    def _col_from_header(self, header):
-        col = self._d_header_col.get(header)
-        if col is None:
-            raise KeyError(
-                f"{self.name} has no header {header!r}; its headers are {self.headers}"
-            )
-        return col
-
     def _at_by_id(self, row_id):
-        try:
-            return self.cols[0].index(_text(row_id))
-        except ValueError:
-            raise KeyError(f"{self.name} has no {self.headers[0]} {row_id!r}") from None
+        at = self._index.get(row_id)
+        if at is None:
+            raise KeyError(f"{self.name} has no {self.headers[0]} {row_id!r}")
+        return at
 
     def __getitem__(self, row_id):
         at = self._at_by_id(row_id)
@@ -120,6 +113,7 @@ class Table:
         row_id = query[self.headers[0]] = str(uuid7())
         for header, col in zip(self.headers, self.cols):
             col.append(_text(query.get(header)))
+        self._index[row_id] = len(self) - 1
         self._save()
         return row_id
 
@@ -133,10 +127,24 @@ class Table:
         self._save()
 
     def remove(self, row_id):
+        row_id = _text(row_id)
         at = self._at_by_id(row_id)
+        del self._index[row_id]
         for col in self.cols:
             del col[at]
+        for after_at in range(at, len(self)):
+            self._index[self.cols[0][after_at]] = after_at
+        for i, id in enumerate(self.cols[0]):
+            self._index[id] = i
         self._save()
+
+    def _col_from_header(self, header):
+        col = self._d_header_col.get(header)
+        if col is None:
+            raise KeyError(
+                f"{self.name} has no header {header!r}; its headers are {self.headers}"
+            )
+        return col
 
     def where(self, /, **query):
         possible_ats = range(len(self))
@@ -172,14 +180,10 @@ def join(left, right):
     join_key = right.headers[0]
     if join_key not in left.headers:
         raise ValueError(f"Join error: {join_key} not in {left.name}")
-    right_ids = set(right.cols[0])
-    pairs = []
-    for left_id, right_id in zip(left.cols[0], left._d_header_col[join_key]):
-        if right_id not in right_ids:
-            pairs.append((left_id, None))
-        else:
-            pairs.append((left_id, right_id))
-    return pairs
+    return [
+        (left_id, right_id if right_id in right._index else None)
+        for left_id, right_id in zip(left.cols[0], left._d_header_col[join_key])
+    ]
 
 
 @contextmanager

@@ -1,11 +1,10 @@
 from pprint import pprint
 from uuid import uuid4
 
-import faker
-
+# import faker
 import red_pandas as rp
 
-fake = faker.Faker(locale="FR")
+# fake = faker.Faker(locale="FR")
 
 db = rp.Table("cards.csv")
 
