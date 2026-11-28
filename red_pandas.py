@@ -1,0 +1,202 @@
+# Red Pandas
+# ---------
+# Version: 1.0.0
+# Author: Louis Sunshine
+# Permalink: https://github.com/1363V4/red-pandas
+# Website: TBD
+# Requirements: Python 3.14+
+
+
+import csv
+from collections import namedtuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from pathlib import Path
+from uuid import uuid7
+
+_pending = ContextVar("red_pandas_pending", default=None)
+
+
+def _text(value):
+    return "" if value is None else str(value)
+
+
+class Table:
+    def __init__(self, path, headers=None):
+        self.path = Path(path).resolve()
+        self.name = self.path.name
+
+        exists = self.path.exists() and self.path.stat().st_size > 0
+        if exists:
+            self._read()
+            if headers and list(headers) != self.headers:
+                raise ValueError(
+                    f"{self.name} has the headers {self.headers}, "
+                    f"but you opened it with headers={headers}"
+                )
+        elif headers:
+            self._load(list(headers), [])
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._write()
+        else:
+            raise FileNotFoundError(
+                f"{self.path} is missing or empty. "
+                "To create it, name its columns: headers=['user_id', 'name']"
+            )
+
+    def _load(self, headers, rows):
+        self.headers = headers
+        if rows:
+            self.cols = [list(col) for col in zip(*rows)]
+        else:
+            self.cols = [[] for _ in headers]
+        self._d_header_col = dict(zip(headers, self.cols))
+        self._Row = namedtuple("Row", self.headers)
+
+    def _read(self):
+        with self.path.open(newline="", encoding="utf-8-sig") as file:
+            reader = csv.reader(file, delimiter=";")
+            headers = next(reader, [])
+            rows = []
+            for row in reader:
+                if not row:
+                    continue
+                if len(row) > len(headers):
+                    raise ValueError(
+                        f"Bug in {self.name} line {reader.line_num}: more cells than columns"
+                    )
+                rows.append(row + [""] * (len(headers) - len(row)))
+        self._load(headers, rows)
+
+    def __len__(self):
+        return len(self.cols[0])
+
+    def __iter__(self):
+        return iter(list(self.cols[0]))  # nb: loops are safe
+
+    def _col_from_header(self, header):
+        col = self._d_header_col.get(header)
+        if col is None:
+            raise KeyError(
+                f"{self.name} has no header {header!r}; its headers are {self.headers}"
+            )
+        return col
+
+    def _at_by_id(self, row_id):
+        try:
+            return self.cols[0].index(_text(row_id))
+        except ValueError:
+            raise KeyError(f"{self.name} has no {self.headers[0]} {row_id!r}") from None
+
+    def __getitem__(self, row_id):
+        at = self._at_by_id(row_id)
+        return self._Row(*(col[at] for col in self.cols))
+
+    def _write(self):
+        temp = self.path.with_name(self.name + ".tmp")
+        with temp.open("w", newline="", encoding="utf-8") as file:
+            writer = csv.writer(file, lineterminator="\n")
+            writer.writerow(self.headers)
+            writer.writerows(zip(*self.cols))
+        temp.replace(self.path)
+
+    def _save(self):
+        pending = _pending.get()
+        if pending is None:
+            self._write()
+        else:
+            pending.add(self)
+
+    def add(self, /, **query):
+        if self.headers[0] in query:
+            raise ValueError(
+                f"{self.name}: add() makes the {self.headers[0]!r} for you"
+            )
+        for header in query:
+            if header not in self.headers:
+                raise KeyError(
+                    f"{self.name} has no header {header!r}; its headers are {self.headers}"
+                )
+        row_id = query[self.headers[0]] = str(uuid7())
+        for header, col in zip(self.headers, self.cols):
+            col.append(_text(query.get(header)))
+        self._save()
+        return row_id
+
+    def update(self, row_id, /, **query):
+        if self.headers[0] in query:
+            raise ValueError(f"{self.name}: an id never changes")
+        _d_header_col = {header: self._col_from_header(header) for header in query}
+        at = self._at_by_id(row_id)
+        for header, value in query.items():
+            _d_header_col[header][at] = _text(value)
+        self._save()
+
+    def remove(self, row_id):
+        at = self._at_by_id(row_id)
+        for col in self.cols:
+            del col[at]
+        self._save()
+
+    def where(self, /, **query):
+        possible_ats = range(len(self))
+        for header, value in query.items():
+            col, value = self._col_from_header(header), _text(value)
+            possible_ats = [at for at in possible_ats if col[at] == value]
+        return [self.cols[0][position] for position in possible_ats]
+
+    def __repr__(self):
+        def adjust(cell, width):
+            if len(cell) > width:
+                return cell[: width - 3] + "..."
+            else:
+                return cell[:width].center(width)
+
+        widths = [len(header) + 5 for header in self.headers]
+        widths[0] = 36
+        lines = [self.headers, *zip(*(col[:20] for col in self.cols))]
+        lines = [[cell.replace("\n", " ") for cell in line] for line in lines]
+        output = [
+            " | ".join(
+                adjust(cell, width) for cell, width in zip(line, widths)
+            ).rstrip()
+            for line in lines
+        ]
+        output.insert(1, "   ".join("-" * width for width in widths))
+        if len(self) > 20:
+            output.append(f"... {len(self) - 20} more rows")
+        return "\n".join(output)
+
+
+def join(left, right):
+    join_key = right.headers[0]
+    if join_key not in left.headers:
+        raise ValueError(f"Join error: {join_key} not in {left.name}")
+    right_ids = set(right.cols[0])
+    pairs = []
+    for left_id, right_id in zip(left.cols[0], left._d_header_col[join_key]):
+        if right_id not in right_ids:
+            pairs.append((left_id, None))
+        else:
+            pairs.append((left_id, right_id))
+    return pairs
+
+
+@contextmanager
+def batch():
+    if _pending.get() is not None:
+        yield
+        return
+
+    changed = set()
+    token = _pending.set(changed)
+    try:
+        yield
+        for table in changed:
+            table._write()
+    except BaseException:
+        for table in changed:
+            table._read()
+        raise
+    finally:
+        _pending.reset(token)

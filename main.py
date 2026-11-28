@@ -1,18 +1,18 @@
-import pandas as pd
-from random import randint
+from pprint import pprint
+from uuid import uuid4
 
-df = pd.read_csv('input.csv')
+import faker
 
-# df['user_id'][0] = 69
+import red_pandas as rp
 
-df.loc[0, 'user_id'] = randint(60, 70)
+fake = faker.Faker(locale="FR")
 
-print(df)
+db = rp.Table("cards.csv")
 
-df.to_csv('input.csv', index=False)
-# df.to_csv('input.csv')
+# db.add([uuid4(), fake.name()])
 
-fdf = df[df['user_name'] == "Jojo"]
-print(fdf)
-fdf = df.query("user_name == 'Jojo'")
-print(fdf)
+# row = db.where("name", "Édith Mary")[0]
+
+# pprint(db.index("name"))
+
+print(db)
