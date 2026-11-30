@@ -1,6 +1,6 @@
 # Red Pandas
 # ---------
-# Version: 1.0.0
+# Version: 1.2.0
 # Author: Louis Sunshine
 # Permalink: https://github.com/1363V4/red-pandas
 # Website: TBD
@@ -153,6 +153,15 @@ class Table:
             possible_ats = [at for at in possible_ats if col[at] == value]
         return [self.cols[0][position] for position in possible_ats]
 
+    def join(self, right):
+        join_key = right.headers[0]
+        if join_key not in self.headers:
+            raise ValueError(f"Join error: {join_key} not in {self.name}")
+        return [
+            (left_id, right_id if right_id in right._index else None)
+            for left_id, right_id in zip(self.cols[0], self._d_header_col[join_key])
+        ]
+
     def __repr__(self):
         def adjust(cell, width):
             if len(cell) > width:
@@ -174,16 +183,6 @@ class Table:
         if len(self) > 20:
             output.append(f"... {len(self) - 20} more rows")
         return "\n".join(output)
-
-
-def join(left, right):
-    join_key = right.headers[0]
-    if join_key not in left.headers:
-        raise ValueError(f"Join error: {join_key} not in {left.name}")
-    return [
-        (left_id, right_id if right_id in right._index else None)
-        for left_id, right_id in zip(left.cols[0], left._d_header_col[join_key])
-    ]
 
 
 @contextmanager
