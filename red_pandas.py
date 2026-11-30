@@ -1,6 +1,6 @@
 # Red Pandas
 # ---------
-# Version: 1.0.0
+# Version: 1.1.0
 # Author: Louis Sunshine
 # Permalink: https://github.com/1363V4/red-pandas
 # Website: TBD
@@ -88,7 +88,7 @@ class Table:
     def _write(self):
         temp = self.path.with_name(self.name + ".tmp")
         with temp.open("w", newline="", encoding="utf-8") as file:
-            writer = csv.writer(file, lineterminator="\n")
+            writer = csv.writer(file, delimiter=";", lineterminator="\n")
             writer.writerow(self.headers)
             writer.writerows(zip(*self.cols))
         temp.replace(self.path)
