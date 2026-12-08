@@ -1,6 +1,6 @@
 # Red Pandas
 # ---------
-# Version: 1.2.0
+# Version: 1.3.0
 # Author: Louis Sunshine
 # Permalink: https://github.com/1363V4/red-pandas
 # Website: TBD
@@ -76,7 +76,7 @@ class Table:
         return iter(list(self.cols[0]))  # nb: loops are safe
 
     def _at_by_id(self, row_id):
-        at = self._index.get(row_id)
+        at = self._index.get(_text(row_id))
         if at is None:
             raise KeyError(f"{self.name} has no {self.headers[0]} {row_id!r}")
         return at
@@ -85,13 +85,16 @@ class Table:
         at = self._at_by_id(row_id)
         return self._Row(*(col[at] for col in self.cols))
 
-    def _write(self):
+    def _stage(self):
         temp = self.path.with_name(self.name + ".tmp")
         with temp.open("w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file, lineterminator="\n")
             writer.writerow(self.headers)
             writer.writerows(zip(*self.cols))
-        temp.replace(self.path)
+        return temp
+
+    def _write(self):
+        self._stage().replace(self.path)
 
     def _save(self):
         pending = _pending.get()
@@ -127,15 +130,12 @@ class Table:
         self._save()
 
     def remove(self, row_id):
-        row_id = _text(row_id)
         at = self._at_by_id(row_id)
-        del self._index[row_id]
+        del self._index[self.cols[0][at]]
         for col in self.cols:
             del col[at]
         for after_at in range(at, len(self)):
             self._index[self.cols[0][after_at]] = after_at
-        for i, id in enumerate(self.cols[0]):
-            self._index[id] = i
         self._save()
 
     def _col_from_header(self, header):
@@ -149,9 +149,14 @@ class Table:
     def where(self, /, **query):
         possible_ats = range(len(self))
         for header, value in query.items():
-            col, value = self._col_from_header(header), _text(value)
-            possible_ats = [at for at in possible_ats if col[at] == value]
+            col = self._col_from_header(header)
+            values = value if isinstance(value, (list, tuple, set)) else [value]
+            wanted = {_text(v) for v in values}
+            possible_ats = [at for at in possible_ats if col[at] in wanted]
         return [self.cols[0][position] for position in possible_ats]
+
+    def search(self, /, **query):
+        return next(iter(self.where(**query)), None)
 
     def join(self, right):
         join_key = right.headers[0]
@@ -195,8 +200,11 @@ def batch():
     token = _pending.set(changed)
     try:
         yield
-        for table in changed:
-            table._write()
+        staged = [
+            (table._stage(), table.path) for table in changed
+        ]  # hope to crash here
+        for temp, path in staged:
+            temp.replace(path)
     except BaseException:
         for table in changed:
             table._read()
